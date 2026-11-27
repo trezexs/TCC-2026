@@ -11,7 +11,9 @@ import {
   Product,
   getProdutos,
   addProduto,
+  updateProduto,
   deleteProduto,
+  subscribeToProdutos,
   categorias as defaultCategorias,
 } from "@/data/products";
 
@@ -23,6 +25,7 @@ interface ProductContextType {
   error: string | null;
   refreshProducts: () => Promise<void>;
   addProduct: (product: Omit<Product, "id" | "dataCadastro">) => Promise<void>;
+  updateProduct: (id: string, data: Partial<Omit<Product, "id">>) => Promise<void>;
   deleteProduct: (id: string) => Promise<void>;
   categorias: string[];
   addCategoria: (nome: string) => void;
@@ -51,6 +54,34 @@ export function ProductProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [categorias, setCategorias] = useState<string[]>(loadCategorias);
 
+  // Sincronização em tempo real via Firestore onSnapshot
+  useEffect(() => {
+    setLoading(true);
+    setError(null);
+
+    const unsubscribe = subscribeToProdutos(
+      (novosProdutos) => {
+        setProducts(novosProdutos);
+        setLoading(false);
+        setError(null);
+      },
+      (err) => {
+        console.error("Erro na sincronização em tempo real do Firestore:", err);
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Erro de sincronização com o banco de dados."
+        );
+        setLoading(false);
+      }
+    );
+
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
+  // Força recarga manual caso necessário (fallback)
   const carregarEstoque = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -64,16 +95,10 @@ export function ProductProvider({ children }: { children: ReactNode }) {
           ? err.message
           : "Erro desconhecido ao carregar produtos do banco de dados."
       );
-      setProducts([]);
     } finally {
       setLoading(false);
     }
   }, []);
-
-  // Carrega os produtos do Firestore na montagem do contexto
-  useEffect(() => {
-    carregarEstoque();
-  }, [carregarEstoque]);
 
   // Persiste categorias no localStorage
   useEffect(() => {
@@ -89,7 +114,20 @@ export function ProductProvider({ children }: { children: ReactNode }) {
         dataCadastro: new Date().toISOString().split("T")[0],
       };
       const id = await addProduto(newProduct);
-      setProducts((prev) => [...prev, { ...newProduct, id }]);
+      setProducts((prev) => {
+        if (prev.some((p) => p.id === id)) return prev;
+        return [...prev, { ...newProduct, id }];
+      });
+    },
+    []
+  );
+
+  const updateProduct = useCallback(
+    async (id: string, data: Partial<Omit<Product, "id">>) => {
+      await updateProduto(id, data);
+      setProducts((prev) =>
+        prev.map((p) => (p.id === id ? { ...p, ...data } : p))
+      );
     },
     []
   );
@@ -116,12 +154,13 @@ export function ProductProvider({ children }: { children: ReactNode }) {
       error,
       refreshProducts: carregarEstoque,
       addProduct,
+      updateProduct,
       deleteProduct,
       categorias,
       addCategoria,
       deleteCategoria,
     }),
-    [products, loading, error, carregarEstoque, addProduct, deleteProduct, categorias, addCategoria, deleteCategoria]
+    [products, loading, error, carregarEstoque, addProduct, updateProduct, deleteProduct, categorias, addCategoria, deleteCategoria]
   );
 
   return (

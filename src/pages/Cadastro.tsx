@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { Link } from "react-router-dom";
+import { useForm, Controller } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -6,31 +8,51 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useProducts } from "@/contexts/ProductContext";
 import { toast } from "sonner";
-
-const emptyForm = { nome: "", categoria: "", codigo: "", quantidade: "", unidade: "un", preco: "", dataFabricacao: "", dataValidade: "", fornecedor: "" };
+import { productSchema, type ProductFormData } from "@/lib/validations/productSchema";
 
 export default function Cadastro() {
-  const [form, setForm] = useState(emptyForm);
   const { addProduct, categorias } = useProducts();
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    addProduct({
-      nome: form.nome,
-      categoria: form.categoria,
-      codigo: form.codigo,
-      quantidade: Number(form.quantidade),
-      unidade: form.unidade,
-      preco: Number(form.preco),
-      dataFabricacao: form.dataFabricacao,
-      dataValidade: form.dataValidade,
-      fornecedor: form.fornecedor,
-    });
-    toast.success("Produto cadastrado com sucesso!", { description: form.nome });
-    setForm(emptyForm);
-  };
+  const {
+    register,
+    handleSubmit,
+    control,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm<ProductFormData>({
+    resolver: zodResolver(productSchema),
+    defaultValues: {
+      nome: "",
+      categoria: "",
+      codigo: "",
+      quantidade: 0,
+      unidade: "un",
+      preco: 0,
+      dataFabricacao: "",
+      dataValidade: "",
+      fornecedor: "",
+    },
+  });
 
-  const update = (field: string, value: string) => setForm(prev => ({ ...prev, [field]: value }));
+  const onSubmit = async (data: ProductFormData) => {
+    try {
+      await addProduct({
+        nome: data.nome,
+        categoria: data.categoria,
+        codigo: data.codigo,
+        quantidade: Number(data.quantidade),
+        unidade: data.unidade,
+        preco: Number(data.preco),
+        dataFabricacao: data.dataFabricacao,
+        dataValidade: data.dataValidade,
+        fornecedor: data.fornecedor || "",
+      });
+      toast.success("Produto cadastrado com sucesso!", { description: data.nome });
+      reset();
+    } catch {
+      toast.error("Erro ao cadastrar produto. Tente novamente.");
+    }
+  };
 
   return (
     <div className="max-w-3xl space-y-6 animate-in fade-in duration-500">
@@ -44,47 +66,150 @@ export default function Cadastro() {
           <CardTitle className="text-base">Dados do Produto</CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="md:col-span-2">
+          <form onSubmit={handleSubmit(onSubmit)} className="grid grid-cols-1 md:grid-cols-2 gap-4" noValidate>
+            <div className="md:col-span-2 space-y-1">
               <Label htmlFor="nome">Nome do Produto</Label>
-              <Input id="nome" value={form.nome} onChange={e => update("nome", e.target.value)} required />
+              <Input
+                id="nome"
+                {...register("nome")}
+                aria-invalid={Boolean(errors.nome)}
+                aria-describedby={errors.nome ? "nome-error" : undefined}
+                placeholder="Ex: Leite Integral 1L"
+              />
+              {errors.nome && (
+                <p id="nome-error" role="alert" className="text-xs text-destructive mt-1 font-medium">
+                  {errors.nome.message}
+                </p>
+              )}
             </div>
-            <div>
-              <Label>Categoria</Label>
-              <Select value={form.categoria} onValueChange={v => update("categoria", v)}>
-                <SelectTrigger><SelectValue placeholder="Selecione" /></SelectTrigger>
-                <SelectContent>
-                  {categorias.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
-                </SelectContent>
-              </Select>
+
+            <div className="space-y-1">
+              <Label htmlFor="categoria">Categoria</Label>
+              <Controller
+                name="categoria"
+                control={control}
+                render={({ field }) => (
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger id="categoria" aria-invalid={Boolean(errors.categoria)} aria-describedby={errors.categoria ? "categoria-error" : undefined}>
+                      <SelectValue placeholder="Selecione" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {categorias.map((c) => (
+                        <SelectItem key={c} value={c}>
+                          {c}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+              {errors.categoria && (
+                <p id="categoria-error" role="alert" className="text-xs text-destructive mt-1 font-medium">
+                  {errors.categoria.message}
+                </p>
+              )}
             </div>
-            <div>
+
+            <div className="space-y-1">
               <Label htmlFor="codigo">Código</Label>
-              <Input id="codigo" value={form.codigo} onChange={e => update("codigo", e.target.value)} required />
+              <Input
+                id="codigo"
+                {...register("codigo")}
+                aria-invalid={Boolean(errors.codigo)}
+                aria-describedby={errors.codigo ? "codigo-error" : undefined}
+                placeholder="Ex: PROD-001"
+              />
+              {errors.codigo && (
+                <p id="codigo-error" role="alert" className="text-xs text-destructive mt-1 font-medium">
+                  {errors.codigo.message}
+                </p>
+              )}
             </div>
-            <div>
+
+            <div className="space-y-1">
               <Label htmlFor="quantidade">Quantidade</Label>
-              <Input id="quantidade" type="number" value={form.quantidade} onChange={e => update("quantidade", e.target.value)} required />
+              <Input
+                id="quantidade"
+                type="number"
+                {...register("quantidade", { valueAsNumber: true })}
+                aria-invalid={Boolean(errors.quantidade)}
+                aria-describedby={errors.quantidade ? "quantidade-error" : undefined}
+              />
+              {errors.quantidade && (
+                <p id="quantidade-error" role="alert" className="text-xs text-destructive mt-1 font-medium">
+                  {errors.quantidade.message}
+                </p>
+              )}
             </div>
-            <div>
+
+            <div className="space-y-1">
               <Label htmlFor="preco">Preço (R$)</Label>
-              <Input id="preco" type="number" step="0.01" value={form.preco} onChange={e => update("preco", e.target.value)} required />
+              <Input
+                id="preco"
+                type="number"
+                step="0.01"
+                {...register("preco", { valueAsNumber: true })}
+                aria-invalid={Boolean(errors.preco)}
+                aria-describedby={errors.preco ? "preco-error" : undefined}
+              />
+              {errors.preco && (
+                <p id="preco-error" role="alert" className="text-xs text-destructive mt-1 font-medium">
+                  {errors.preco.message}
+                </p>
+              )}
             </div>
-            <div>
+
+            <div className="space-y-1">
               <Label htmlFor="dataFabricacao">Data de Fabricação</Label>
-              <Input id="dataFabricacao" type="date" value={form.dataFabricacao} onChange={e => update("dataFabricacao", e.target.value)} required />
+              <Input
+                id="dataFabricacao"
+                type="date"
+                {...register("dataFabricacao")}
+                aria-invalid={Boolean(errors.dataFabricacao)}
+                aria-describedby={errors.dataFabricacao ? "dataFabricacao-error" : undefined}
+              />
+              {errors.dataFabricacao && (
+                <p id="dataFabricacao-error" role="alert" className="text-xs text-destructive mt-1 font-medium">
+                  {errors.dataFabricacao.message}
+                </p>
+              )}
             </div>
-            <div>
+
+            <div className="space-y-1">
               <Label htmlFor="dataValidade">Data de Validade</Label>
-              <Input id="dataValidade" type="date" value={form.dataValidade} onChange={e => update("dataValidade", e.target.value)} required />
+              <Input
+                id="dataValidade"
+                type="date"
+                {...register("dataValidade")}
+                aria-invalid={Boolean(errors.dataValidade)}
+                aria-describedby={errors.dataValidade ? "dataValidade-error" : undefined}
+              />
+              {errors.dataValidade && (
+                <p id="dataValidade-error" role="alert" className="text-xs text-destructive mt-1 font-medium">
+                  {errors.dataValidade.message}
+                </p>
+              )}
             </div>
-            <div className="md:col-span-2">
+
+            <div className="md:col-span-2 space-y-1">
               <Label htmlFor="fornecedor">Fornecedor</Label>
-              <Input id="fornecedor" value={form.fornecedor} onChange={e => update("fornecedor", e.target.value)} required />
+              <Input
+                id="fornecedor"
+                {...register("fornecedor")}
+                placeholder="Ex: Laticínios do Vale Ltda"
+              />
             </div>
-            <div className="md:col-span-2 flex gap-3 pt-2">
-              <Button type="submit">Salvar Produto</Button>
-              <Button type="button" variant="outline" onClick={() => setForm(emptyForm)}>Limpar</Button>
+
+            <div className="md:col-span-2 flex flex-wrap gap-3 pt-2">
+              <Button type="submit" disabled={isSubmitting}>
+                {isSubmitting ? "Salvando..." : "Salvar Produto"}
+              </Button>
+              <Button type="button" variant="outline" onClick={() => reset()}>
+                Limpar
+              </Button>
+              <Button asChild variant="ghost">
+                <Link to="/produtos">Ver Produtos Cadastrados</Link>
+              </Button>
             </div>
           </form>
         </CardContent>

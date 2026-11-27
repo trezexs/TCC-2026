@@ -1,4 +1,6 @@
 import { Navigate } from "react-router-dom";
+import { signOut } from "firebase/auth";
+import { auth } from "@/lib/firebase";
 
 export function useAuth() {
   const raw = sessionStorage.getItem("validate_user");
@@ -12,6 +14,9 @@ export function useAuth() {
 
 export function logout() {
   sessionStorage.removeItem("validate_user");
+  try {
+    signOut(auth);
+  } catch {}
   window.location.href = "/login";
 }
 

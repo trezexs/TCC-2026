@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { getDiasRestantes } from "@/data/products";
 import { useProducts } from "@/contexts/ProductContext";
 import { useAuth, logout } from "@/components/AuthGuard";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 const navItems = [
   { title: "Dashboard", url: "/", icon: LayoutDashboard },
@@ -78,6 +79,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
         {/* Ações da direita */}
         <div className="ml-auto flex items-center gap-2 sm:gap-3">
+          <ThemeToggle />
+
           <Link
             to="/alertas"
             className="relative p-1.5 rounded-md hover:bg-white/10 transition-colors text-topbar-foreground"

@@ -1,6 +1,13 @@
-import { initializeApp } from "firebase/app";
-import { getFirestore } from "firebase/firestore";
-import { getAnalytics } from "firebase/analytics";
+import { initializeApp, getApps, getApp } from "firebase/app";
+import {
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  getFirestore,
+  Firestore,
+} from "firebase/firestore";
+import { getAuth } from "firebase/auth";
+import { getAnalytics, isSupported } from "firebase/analytics";
 
 const firebaseConfig = {
   apiKey: "AIzaSyCmotP2Xs4qa3JguBsvzD9ayRTwzPft3B8",
@@ -12,7 +19,22 @@ const firebaseConfig = {
   measurementId: "G-128FJ2PMDK",
 };
 
-const app = initializeApp(firebaseConfig);
+export const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 
-export const analytics = getAnalytics(app);
-export const db = getFirestore(app);
+let firestoreDb: Firestore;
+try {
+  firestoreDb = initializeFirestore(app, {
+    localCache: persistentLocalCache({
+      tabManager: persistentMultipleTabManager(),
+    }),
+  });
+} catch {
+  firestoreDb = getFirestore(app);
+}
+
+export const db = firestoreDb;
+export const auth = getAuth(app);
+
+export const analytics = typeof window !== "undefined"
+  ? isSupported().then((yes) => (yes ? getAnalytics(app) : null)).catch(() => null)
+  : null;

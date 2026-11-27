@@ -1,5 +1,20 @@
-import { differenceInDays, format } from "date-fns";
-import { collection, getDocs, addDoc, doc, deleteDoc } from "firebase/firestore";
+import { differenceInCalendarDays, format } from "date-fns";
+import {
+  collection,
+  getDocs,
+  addDoc,
+  doc,
+  deleteDoc,
+  updateDoc,
+  onSnapshot,
+  query,
+  orderBy,
+  limit,
+  startAfter,
+  QueryDocumentSnapshot,
+  DocumentData,
+  QueryConstraint,
+} from "firebase/firestore";
 import { db } from "../lib/firebase";
 
 export interface Product {
@@ -116,7 +131,7 @@ export function getDiasRestantes(dataValidade?: unknown): number {
     }
 
     if (!date || isNaN(date.getTime())) return 999;
-    return differenceInDays(date, new Date());
+    return differenceInCalendarDays(date, new Date());
   } catch {
     return 999;
   }
@@ -129,8 +144,13 @@ export function getNivelAlerta(dias: number): "leve" | "medio" | "critico" | "ve
   return "leve";
 }
 
+/** 
+ * Retorna o percentual de desconto sugerido para acelerar o giro antes do vencimento.
+ * Produtos já vencidos (dias < 0) têm desconto 0% por conformidade sanitária e legal (CDC/ANVISA),
+ * sendo bloqueados para venda e direcionados exclusivamente para recolhimento e descarte.
+ */
 export function getDescontoSugerido(dias: number): number {
-  if (dias < 0) return 50;
+  if (dias < 0) return 0;
   if (dias <= 7) return 30;
   if (dias <= 15) return 20;
   if (dias <= 30) return 10;
@@ -181,4 +201,100 @@ export async function addProduto(produto: Omit<Product, "id">): Promise<string> 
 /** Remove um produto pelo seu ID de documento. */
 export async function deleteProduto(id: string): Promise<void> {
   await deleteDoc(doc(db, "produtos", id));
+}
+
+/** Atualiza dados de um produto existente no Firestore. */
+export async function updateProduto(id: string, produto: Partial<Omit<Product, "id">>): Promise<void> {
+  const docRef = doc(db, "produtos", id);
+  const updateData: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(produto)) {
+    if (value !== undefined) {
+      updateData[key] = value;
+    }
+  }
+  await updateDoc(docRef, updateData);
+}
+
+/**
+ * Assina atualizações em tempo real da coleção "produtos" via onSnapshot do Firestore.
+ * Sincroniza instantaneamente adições, edições e remoções entre todos os clientes conectados.
+ * Retorna uma função de unsubscribe.
+ */
+export function subscribeToProdutos(
+  callback: (produtos: Product[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const colRef = collection(db, "produtos");
+  return onSnapshot(
+    colRef,
+    (snapshot) => {
+      const produtos: Product[] = snapshot.docs.map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        return {
+          id: d.id,
+          nome: String(data.nome || "Produto sem nome"),
+          categoria: String(data.categoria || "Geral"),
+          codigo: String(data.codigo || ""),
+          quantidade: Number(data.quantidade || 0),
+          unidade: String(data.unidade || "un"),
+          preco: Number(data.preco || 0),
+          precoComDesconto: data.precoComDesconto !== undefined ? Number(data.precoComDesconto) : undefined,
+          descontoAplicado: data.descontoAplicado !== undefined ? Number(data.descontoAplicado) : undefined,
+          dataFabricacao: normalizeDateString(data.dataFabricacao),
+          dataValidade: normalizeDateString(data.dataValidade),
+          fornecedor: String(data.fornecedor || ""),
+          dataCadastro: normalizeDateString(data.dataCadastro) || new Date().toISOString().split("T")[0],
+        };
+      });
+      callback(produtos);
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export interface PaginatedProductsResponse {
+  produtos: Product[];
+  lastDoc: QueryDocumentSnapshot<DocumentData> | null;
+  hasMore: boolean;
+}
+
+/** Consulta paginada no Firestore com limit e startAfter (RQ05 - Anexo B) */
+export async function getProdutosPaginados(options: {
+  pageSize?: number;
+  lastDoc?: QueryDocumentSnapshot<DocumentData> | null;
+} = {}): Promise<PaginatedProductsResponse> {
+  const { pageSize = 10, lastDoc = null } = options;
+  const constraints: QueryConstraint[] = [orderBy("nome"), limit(pageSize)];
+  if (lastDoc) {
+    constraints.splice(1, 0, startAfter(lastDoc));
+  }
+  const q = query(collection(db, "produtos"), ...constraints);
+  const snap = await getDocs(q);
+
+  const produtos: Product[] = snap.docs.map((d) => {
+    const data = d.data() as Record<string, unknown>;
+    return {
+      id: d.id,
+      nome: String(data.nome || "Produto sem nome"),
+      categoria: String(data.categoria || "Geral"),
+      codigo: String(data.codigo || ""),
+      quantidade: Number(data.quantidade || 0),
+      unidade: String(data.unidade || "un"),
+      preco: Number(data.preco || 0),
+      precoComDesconto: data.precoComDesconto ? Number(data.precoComDesconto) : undefined,
+      descontoAplicado: data.descontoAplicado ? Number(data.descontoAplicado) : undefined,
+      dataFabricacao: normalizeDateString(data.dataFabricacao),
+      dataValidade: normalizeDateString(data.dataValidade),
+      fornecedor: String(data.fornecedor || ""),
+      dataCadastro: normalizeDateString(data.dataCadastro) || new Date().toISOString().split("T")[0],
+    };
+  });
+
+  return {
+    produtos,
+    lastDoc: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+    hasMore: snap.docs.length === pageSize,
+  };
 }
